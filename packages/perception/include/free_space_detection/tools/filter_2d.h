@@ -10,10 +10,11 @@ inline void open(const cv::Mat& src, cv::Mat& dst)
     cv::morphologyEx(src, dst, cv::MORPH_OPEN, kernel);
 }
 
-inline void close(const cv::Mat& src, cv::Mat& dst, const int iter = 2)
+inline void close(const cv::Mat& src, cv::Mat& dst, const int iter = 1)
 {
     CV_Assert(!src.empty());
-    static const cv::Mat kernel = cv::getStructuringElement(cv::MORPH_RECT, cv::Size(2, 2));
+    // Use a centered kernel so the mask stays aligned with the source projection.
+    static const cv::Mat kernel = cv::getStructuringElement(cv::MORPH_RECT, cv::Size(3, 3));
     cv::morphologyEx(src, dst, cv::MORPH_CLOSE, kernel, cv::Point(-1, -1), iter);
 }
 

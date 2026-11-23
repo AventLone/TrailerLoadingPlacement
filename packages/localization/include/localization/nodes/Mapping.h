@@ -107,6 +107,25 @@ private:
     float mIntensityKeepRatio{0.6f};
     bool mIntensityAnalyzed{false};
 
+    void declareParameters()
+    {
+        declare_parameters<std::string>("Topics", {
+            {"LidarScan", "/sim_scan"},
+            {"RegisteredScan", "/rigistered_scan"},
+            {"CloudMap", "/cloud_map"},
+            {"BasePose", "/base_pose"},
+            {"PosePath", "/base_pose_path"},
+        });
+
+        declare_parameter<std::string>("MapSavingPath",
+            "/home/avent/Desktop/TrailerLoadingPlacement/packages/localization/map/static_map.pcd");
+
+        declare_parameters<double>("", {
+            {"intensity_threshold", -1.0},
+            {"IntensityKeepRatio", 0.99},
+        });
+    }
+
     void initSubscribers()
     {
         mLidarScanSub = create_subscription<sensor_msgs::msg::PointCloud2>(get_parameter("Topics.LidarScan").as_string(),
@@ -131,25 +150,6 @@ private:
         mVoxelMapPub = create_publisher<sensor_msgs::msg::PointCloud2>(get_parameter("Topics.CloudMap").as_string(), RELIABLE_LATEST);
         mBasePosePub = create_publisher<geometry_msgs::msg::PoseStamped>(get_parameter("Topics.BasePose").as_string(), SENSOR_LATEST);
         mBasePosePathPub = create_publisher<nav_msgs::msg::Path>(get_parameter("Topics.PosePath").as_string(), SENSOR_LATEST);
-    }
-
-    void declareParameters()
-    {
-        declare_parameters<std::string>("Topics", {
-            {"LidarScan", "/sim_scan"},
-            {"RegisteredScan", "/rigistered_scan"},
-            {"CloudMap", "/cloud_map"},
-            {"BasePose", "/base_pose"},
-            {"PosePath", "/base_pose_path"},
-        });
-
-        declare_parameter<std::string>("MapSavingPath",
-            "/home/avent/Desktop/TrailerLoadingPlacement/packages/localization/map/static_map.pcd");
-
-        declare_parameters<double>("", {
-            {"intensity_threshold", -1.0},
-            {"IntensityKeepRatio", 0.99},
-        });
     }
 
     void saveMap() const

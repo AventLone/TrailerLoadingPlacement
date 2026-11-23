@@ -37,7 +37,7 @@ def generate_launch_description():
                       parameters=[{'use_sim_time': True}],
                       arguments=["-d", rviz_config_path, '--ros-args', '--log-level', 'warn'])
 
-    localization_node = Node(package="localization", executable="localization", namespace="localization", emulate_tty=True)
+    localization_node = Node(package="mapping_localization", executable="localization", namespace="localization", emulate_tty=True)
     perception_node = Node(package="free_space_detection", executable="free_space_detection",  namespace="free_space_detection", emulate_tty=True)
 
     ld = LaunchDescription()

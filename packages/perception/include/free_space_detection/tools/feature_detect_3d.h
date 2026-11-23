@@ -1,10 +1,12 @@
 #pragma once
+#include <Eigen/Eigenvalues>
 #include <pcl/common/common.h>
 #include <pcl/common/eigen.h>
 #include <pcl/common/centroid.h>
 #include <pcl/segmentation/sac_segmentation.h>
 #include <opencv2/opencv.hpp>
 #include <random>
+#include <stdexcept>
 
 namespace feature3d
 {
@@ -191,29 +193,48 @@ bool findInliers(const pcl::PointCloud<PointT>& cloud, pcl::PointCloud<PointT>& 
     return true;
 }
 
+// Returns (nx, ny, nz, d) with a unit normal. A plane parallel to axis 0, 1 or 2
+// has a zero normal component on that axis; -1 fits an unconstrained plane.
 template<class PointT>
 Eigen::Vector4f fitPlaneByPCA(const pcl::PointCloud<PointT>& cloud, const int parallel_to = -1)
 {
-    if (cloud.size() < 6)
+    if (parallel_to < -1 || parallel_to > 2)
     {
-        throw std::invalid_argument("The input cloud is empty");
+        throw std::invalid_argument("parallel_to must be -1, 0, 1, or 2");
     }
     Eigen::Vector4f centroid;
     Eigen::Matrix3f covariance_matrix;
-    pcl::computeMeanAndCovarianceMatrix(cloud, covariance_matrix, centroid);
-
-    Eigen::Matrix3f eigen_vectors;
-    Eigen::Vector3f eigen_values;
-    pcl::eigen33(covariance_matrix, eigen_vectors, eigen_values);
-
-    Eigen::Vector3f::Index min_row, min_col;
-    eigen_values.minCoeff(&min_row, &min_col);
-    Eigen::Vector3f normal = eigen_vectors.col(min_col);
-    normal.normalize();
-
-    if (parallel_to != -1)
+    if (cloud.size() < 6 || pcl::computeMeanAndCovarianceMatrix(cloud, covariance_matrix, centroid) < 6 ||
+        !covariance_matrix.allFinite() || !centroid.head<3>().allFinite())
     {
-        normal[parallel_to] = 0.0f;
+        throw std::invalid_argument("Plane fitting requires at least six valid points and finite statistics");
+    }
+
+    Eigen::Vector3f normal = Eigen::Vector3f::Zero();
+    if (parallel_to == -1)
+    {
+        const Eigen::SelfAdjointEigenSolver<Eigen::Matrix3f> solver(covariance_matrix);
+        if (solver.info() != Eigen::Success || solver.eigenvalues()[0] >= solver.eigenvalues()[1])
+        {
+            throw std::invalid_argument("The point cloud does not determine a unique plane normal");
+        }
+        normal = solver.eigenvectors().col(0);
+    }
+    else
+    {
+        // Fit in the two free axes instead of projecting an unconstrained normal.
+        const int u = (parallel_to + 1) % 3;
+        const int v = (parallel_to + 2) % 3;
+        Eigen::Matrix2f covariance_2d;
+        covariance_2d << covariance_matrix(u, u), covariance_matrix(u, v),
+                         covariance_matrix(v, u), covariance_matrix(v, v);
+        const Eigen::SelfAdjointEigenSolver<Eigen::Matrix2f> solver(covariance_2d);
+        if (solver.info() != Eigen::Success || solver.eigenvalues()[0] >= solver.eigenvalues()[1])
+        {
+            throw std::invalid_argument("The projected cloud does not determine a unique plane normal");
+        }
+        normal[u] = solver.eigenvectors()(0, 0);
+        normal[v] = solver.eigenvectors()(1, 0);
     }
 
     Eigen::Vector4f plane_coeff{};

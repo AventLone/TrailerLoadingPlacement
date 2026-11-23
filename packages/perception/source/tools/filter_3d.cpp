@@ -1,5 +1,22 @@
 #include "free_space_detection/tools/filter_3d.h"
+#include <algorithm>
+#include <cmath>
+#include <pcl/common/point_tests.h>
 #include <random>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+namespace
+{
+float quantile(std::vector<float>& values, const double fraction)
+{
+    const auto index = static_cast<std::vector<float>::difference_type>(fraction * (values.size() - 1));
+    const auto nth = values.begin() + index;
+    std::ranges::nth_element(values, nth);
+    return *nth;
+}
+}
 
 namespace filter3d
 {
@@ -63,4 +80,55 @@ void getCloud(const SemanticCloud& semantic_cloud, pcl::PointCloud<pcl::PointXYZ
     colored_cloud.width = static_cast<uint32_t>(colored_cloud.points.size());
     colored_cloud.height = 1;
 }
+
+std::pair<float, float> getRange(const RawCloud& cloud, const int axis)
+{
+    if (axis < 0 || axis > 2)
+    {
+        throw std::invalid_argument("Point-cloud axis must be 0 (X), 1 (Y), or 2 (Z)");
+    }
+
+    std::vector<float> coordinates;
+    coordinates.reserve(cloud.size());
+    for (const auto& point : cloud)
+    {
+        if (pcl::isFinite(point))
+        {
+            coordinates.push_back(point.data[axis]);
+        }
+    }
+    if (coordinates.empty())
+    {
+        throw std::invalid_argument("Point cloud has no finite points");
+    }
+
+    constexpr double tail_fraction = 0.005;
+    return {quantile(coordinates, tail_fraction), quantile(coordinates, 1.0 - tail_fraction)};
+}
+
+void getMiddleCloud(const RawCloud& src, RawCloud& dst, const double ratio, const int axis)
+{
+    if (!(ratio >= 0.0 && ratio <= 1.0))
+    {
+        throw std::invalid_argument("Middle-cloud ratio must be in [0, 1]");
+    }
+
+    const auto [min_coordinate, max_coordinate] = getRange(src, axis);
+    const double trim = 0.5 * (1.0 - ratio);
+    const double lower = std::lerp(static_cast<double>(min_coordinate), static_cast<double>(max_coordinate), trim);
+    const double upper = std::lerp(static_cast<double>(min_coordinate), static_cast<double>(max_coordinate), 1.0 - trim);
+
+    RawCloud middle;
+    middle.reserve(src.size());
+    for (const auto& point : src)
+    {
+        const float coordinate = point.data[axis];
+        if (coordinate >= lower && coordinate <= upper && pcl::isFinite(point))
+        {
+            middle.push_back(point);
+        }
+    }
+    dst = std::move(middle);
+}
+
 }

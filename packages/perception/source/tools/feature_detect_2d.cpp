@@ -32,34 +32,29 @@ Line detectRectEdge(const cv::Mat& src_img, const EdgeType edge_type)
 
     if (edge_type == EdgeType::LEFT || edge_type == EdgeType::RIGHT)
     {
-        std::sort(corners.begin(), corners.end(), [](const cv::Point2f& a, const cv::Point2f& b) -> bool
-                      {
-                          return a.x < b.x;
-                      });
+        std::ranges::sort(corners, [](const cv::Point2f& a, const cv::Point2f& b) -> bool
+                              {
+                                  return a.x < b.x;
+                              });
         if (edge_type == EdgeType::LEFT)
         {
             return Line(corners[0], corners[1]);
         }
-        else
-        {
-            return Line(corners[2], corners[3]);
-        }
+
+        return Line(corners[2], corners[3]);
+
     }
-    else
+
+    std::ranges::sort(corners, [](const cv::Point2f& a, const cv::Point2f& b) -> bool
+                          {
+                              return a.y < b.y;
+                          });
+    if (edge_type == EdgeType::UPPER)
     {
-        std::sort(corners.begin(), corners.end(), [](const cv::Point2f& a, const cv::Point2f& b) -> bool
-                      {
-                          return a.y < b.y;
-                      });
-        if (edge_type == EdgeType::UPPER)
-        {
-            return Line(corners[0], corners[1]);
-        }
-        else
-        {
-            return Line(corners[2], corners[3]);
-        }
+        return Line(corners[0], corners[1]);
     }
+
+    return Line(corners[2], corners[3]);
 }
 
 bool findInliers(const cv::Mat& src_img, std::vector<cv::Point>& inliers, const float dist_thresh, const int iters)
@@ -89,9 +84,9 @@ bool findInliers(const cv::Mat& src_img, std::vector<cv::Point>& inliers, const 
         const auto& p2 = points[j];
 
         //line in xy-plane: a*x + b*y + d = 0
-        const float a = static_cast<float>(p1.y - p2.y);
-        const float b = static_cast<float>(p2.x - p1.x);
-        const float d = static_cast<float>(p1.x * p2.y - p2.x * p1.y);
+        const auto a = static_cast<float>(p1.y - p2.y);
+        const auto b = static_cast<float>(p2.x - p1.x);
+        const auto d = static_cast<float>(p1.x * p2.y - p2.x * p1.y);
 
         const float norm = std::hypot(a, b);
         if (norm < 1e-6f)
@@ -124,5 +119,81 @@ bool findInliers(const cv::Mat& src_img, std::vector<cv::Point>& inliers, const 
     }
 
     return true;
+}
+
+// bool findLargestComponent(const cv::Mat& img, cv::Mat& largest_component, cv::Rect& bounding_box)
+// {
+//     if (img.empty())
+//     {
+//         return false;
+//     }
+//
+//     cv::Mat labels, stats, centroids;
+//     const int numLabels = cv::connectedComponentsWithStats(img, labels, stats, centroids);
+//
+//     int best_label = 0;
+//     int best_area = 0;
+//
+//     // 标签 0 是背景，从标签 1 开始比较。
+//     for (int label = 1; label < numLabels; ++label)
+//     {
+//         if (const int area = stats.at<int>(label, cv::CC_STAT_AREA); area > best_area)
+//         {
+//             best_area = area;
+//             best_label = label;
+//         }
+//     }
+//
+//     if (best_label == 0)
+//     {
+//         return false;
+//     }
+//
+//     bounding_box = cv::Rect(stats.at<int>(best_label, cv::CC_STAT_LEFT),
+//                             stats.at<int>(best_label, cv::CC_STAT_TOP),
+//                             stats.at<int>(best_label, cv::CC_STAT_WIDTH),
+//                             stats.at<int>(best_label, cv::CC_STAT_HEIGHT));
+//
+//     cv::compare(labels, cv::Scalar(best_label), largest_component, cv::CMP_EQ);
+//
+//     return true;
+// }
+
+cv::Mat findLargestComponent(const cv::Mat& img)
+{
+    if (img.empty())
+    {
+        return cv::Mat{};
+    }
+
+    cv::Mat labels, stats, centroids;
+    const int numLabels = cv::connectedComponentsWithStats(img, labels, stats, centroids);
+
+    int best_label = 0;
+    int best_area = 0;
+
+    // 标签 0 是背景，从标签 1 开始比较。
+    for (int label = 1; label < numLabels; ++label)
+    {
+        if (const int area = stats.at<int>(label, cv::CC_STAT_AREA); area > best_area)
+        {
+            best_area = area;
+            best_label = label;
+        }
+    }
+
+    if (best_label == 0)
+    {
+        return cv::Mat{};
+    }
+
+    // bounding_box = cv::Rect(stats.at<int>(best_label, cv::CC_STAT_LEFT),
+    //                         stats.at<int>(best_label, cv::CC_STAT_TOP),
+    //                         stats.at<int>(best_label, cv::CC_STAT_WIDTH),
+    //                         stats.at<int>(best_label, cv::CC_STAT_HEIGHT));
+    cv::Mat largest_component;
+    cv::compare(labels, cv::Scalar(best_label), largest_component, cv::CMP_EQ);
+
+    return largest_component;
 }
 }

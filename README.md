@@ -45,6 +45,16 @@ source install/setup.bash
 ros2 interface show free_space_detection/msg/PerceptionResult
 ```
 
+The `debug_image/largest_component` image topic shows the top-down point-cloud
+projection with its largest connected component highlighted in green. If no
+component is found, the image is published without the highlight. The topic uses
+the configured `Topics.DebugImage` name as its prefix.
+
+Placement planning uses the inner trailer box (cyan), not the outer detection.
+The first-pass refinement estimates five approximately flat interior faces in
+the trailer frame, preserving the front-center XY and yaw. If any face lacks
+coverage, the outer box remains visible but placement planning stops.
+
 ## Common QoS profiles
 
 [`QoS.hpp`](packages/perception/include/free_space_detection/types/QoS.hpp) defines

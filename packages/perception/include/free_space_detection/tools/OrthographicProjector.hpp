@@ -27,7 +27,7 @@ class OrthographicProjector final
     using CloudPtr = typename Cloud::Ptr;
 
 public:
-    explicit OrthographicProjector(const View view_direction, const float resolution = 0.005f);
+    explicit OrthographicProjector(View view_direction, float resolution = 0.005f);
 
     void setResolution(const float resolution) noexcept
     {
@@ -75,7 +75,7 @@ public:
     pcl::PointCloud<PointT> extractCloud(const std::vector<cv::Point>& pixels);
 
 private:
-    uint16_t mAxes[3];
+    uint16_t mAxes[3]{};
     float mResolution, mResolutionInverse;
     float mThickness{0.01f}, mThicknessInverse{100.0f};
 
@@ -200,8 +200,7 @@ cv::Mat OrthographicProjector<PointT>::projection()
                                 space_bound_max[mAxes[1]] - space_bound_min[mAxes[1]]);
     const cv::Size img_size(std::ceil(cloud_size.width * mResolutionInverse), std::ceil(cloud_size.height * mResolutionInverse));
 
-    mIndicesInPixels = std::vector<std::vector<std::vector<std::size_t>>>(
-        img_size.height, std::vector<std::vector<std::size_t>>(img_size.width));
+    mIndicesInPixels = std::vector(img_size.height, std::vector<std::vector<std::size_t>>(img_size.width));
 
     std::size_t point_index = 0;
     cv::Mat image = cv::Mat::zeros(img_size, CV_8UC1);

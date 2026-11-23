@@ -1,7 +1,6 @@
 #pragma once
-#include <opencv2/core/types.hpp>
+#include <utility>
 #include <pcl/common/transforms.h>
-#include <pcl_conversions/pcl_conversions.h>
 #include <pcl/features/normal_3d.h>   // Core normal estimation header
 #include <pcl/search/kdtree.h>
 
@@ -9,6 +8,8 @@
 
 namespace filter3d
 {
+using namespace  feature3d;
+
 void getCloud(const SemanticCloud& semantic_cloud, int label, pcl::PointCloud<pcl::PointXYZ>& target_cloud);
 
 void getCloud(const SemanticCloud& semantic_cloud, pcl::PointCloud<pcl::PointXYZRGB>& colored_cloud);
@@ -262,4 +263,13 @@ bool normalFilter(const typename pcl::PointCloud<PointT>::Ptr& src_cloud,
 
     return true;
 }
+
+// Returns the 0.5% and 99.5% quantiles of finite points along axis 0 (X), 1 (Y), or 2 (Z).
+// Throws std::invalid_argument if the axis is invalid or no finite points exist.
+std::pair<float, float> getRange(const RawCloud& cloud, int axis = 2);
+
+// Replaces dst with finite points inside the central ratio of getRange's coordinate span, including the bounds.
+// The ratio is in [0, 1]; invalid inputs throw std::invalid_argument without changing dst.
+void getMiddleCloud(const RawCloud& src, RawCloud& dst, double ratio, int axis = 2);
+
 }
