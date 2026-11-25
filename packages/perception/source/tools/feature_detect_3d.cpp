@@ -254,4 +254,23 @@ float detectFloor(const pcl::PointCloud<pcl::PointXYZ>& src, pcl::PointCloud<pcl
 
     return -plane[3] / plane.z();
 }
+
+float cloudQuantile(const pcl::PointCloud<pcl::PointXYZ>& cloud, const double fraction, const int axis)
+{
+    std::vector<float> coordinates;
+    coordinates.reserve(cloud.size());
+    for (const auto& point : cloud)
+    {
+        if (pcl::isFinite(point))
+        {
+            coordinates.push_back(point.data[axis]);
+        }
+    }
+
+    const auto index = static_cast<std::vector<float>::difference_type>(fraction * (coordinates.size() - 1));
+    const auto nth = coordinates.begin() + index;
+    std::ranges::nth_element(coordinates, nth);
+
+    return *nth;
+}
 }

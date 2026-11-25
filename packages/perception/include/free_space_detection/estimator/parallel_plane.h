@@ -27,15 +27,15 @@ public:
     explicit ParallelPlanePair(const Config& config);
 
     // Expects a validated Z-up cloud and walls perpendicular to the ground.
-    // Selects a pair in the top-view image before back-projecting the two walls for fitting.
-    // Returns original wall inliers and a BBox in the input frame.
-    // Its front face is at the +X-facing end of the walls' common span.
+    // Fits yaw from a pair of side walls selected in the top view.
+    // Returns a BBox in the input frame with its front face at the +X-facing end of the common span.
+    // In the yaw-aligned frame, its minimum X is the rear wall's P90; the minimum and maximum Y
+    // are the low-Y side wall's P90 and the high-Y side wall's P10, respectively.
     // Height is estimated from the supplied cloud's Z range.
-    // If requested, debug_img shows the top view with red candidates and any selected pair in green.
-    // On failure, returns false without modifying either output.
+    // If requested, debug_img shows the two detected side-wall lines in the top view.
+    // On failure, returns false without modifying bbox.
     // When supplied, failure_reason receives the diagnostic on failure and is cleared on success.
-    bool detect(const RawCloud::Ptr& cloud, RawCloud& parallel_planes_cloud, feature3d::BBox& bbox,
-                cv::Mat* debug_img = nullptr, std::string* failure_reason = nullptr);
+    bool detect(const RawCloud::Ptr& cloud, feature3d::BBox& bbox, cv::Mat* debug_img = nullptr, std::string* failure_reason = nullptr);
 
 private:
     OrthographicProjector<pcl::PointXYZ> mProjector;

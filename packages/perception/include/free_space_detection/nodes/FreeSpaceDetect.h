@@ -176,10 +176,6 @@ private:
 
     bool locateTrailer(const RawCloud::Ptr& cloud, feature3d::BBox& trailer_bbox);
 
-    // Shrinks an outer BBox to five observed inner faces, keeping front X/Y and yaw fixed.
-    // If any face lacks support, returns false without modifying the BBox.
-    bool refineTrailerBBox(const RawCloud& cloud, feature3d::BBox& refined_trailer_bbox);
-
     bool estimateRampPose(const RawCloud::Ptr& cloud, Eigen::Vector3f& ramp_position, float& ramp_tilt, Eigen::Vector2f& ramp_size) const;
 
     bool planPlacementZone(const Eigen::Vector3f& trailer_pose, const Eigen::Vector2f& trailer_size, const Eigen::Vector2f& load_size);
@@ -190,8 +186,7 @@ private:
 
     visualization_msgs::msg::Marker makeMarker(const std::string_view frame_id, const std::string_view ns, const int id,
         const Eigen::Vector3d& position, const tf2::Quaternion& orientation, const Eigen::Vector3d& scale, const Eigen::Vector4d& color,
-        const int type = visualization_msgs::msg::Marker::CUBE,
-        const int action = visualization_msgs::msg::Marker::ADD) const
+        const int type = visualization_msgs::msg::Marker::CUBE, const int action = visualization_msgs::msg::Marker::ADD) const
     {
         visualization_msgs::msg::Marker msg;
         msg.header.frame_id = frame_id;

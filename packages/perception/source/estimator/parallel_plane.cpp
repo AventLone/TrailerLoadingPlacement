@@ -11,13 +11,13 @@
 #include <pcl/console/print.h>
 #include <pcl/segmentation/sac_segmentation.h>
 
+#include "free_space_detection/estimator/common.h"
 #include "free_space_detection/tools/feature_detect_3d.h"
 #include "free_space_detection/tools/filter_3d.h"
 
 namespace estimator
 {
-
-bool detectPairedEdges(const cv::Mat& binary, std::array<cv::Vec4f, 2>& edges)
+static bool detectPairedEdges(const cv::Mat& binary, std::array<cv::Vec4f, 2>& edges)
 {
     if (binary.empty() || binary.type() != CV_8UC1)
     {
@@ -123,7 +123,9 @@ bool detectPairedEdges(const cv::Mat& binary, std::array<cv::Vec4f, 2>& edges)
     }
 
     if (candidates.size() != 2)
+    {
         return false;
+    }
 
     // 按上下位置排序
     std::ranges::sort(candidates, [](const Candidate& a, const Candidate& b)
@@ -165,8 +167,7 @@ ParallelPlanePair::ParallelPlanePair(const Config& config) : mProjector(View::TO
     }
 }
 
-bool ParallelPlanePair::detect(const RawCloud::Ptr& cloud, RawCloud& parallel_planes_cloud, feature3d::BBox& bbox,
-                               cv::Mat* debug_img, std::string* failure_reason)
+bool ParallelPlanePair::detect(const RawCloud::Ptr& cloud,  feature3d::BBox& bbox, cv::Mat* debug_img, std::string* failure_reason)
 {
     if (failure_reason)
     {
@@ -191,7 +192,7 @@ bool ParallelPlanePair::detect(const RawCloud::Ptr& cloud, RawCloud& parallel_pl
 
     if (debug_img)
     {
-        const std::array<cv::Scalar, 2> colors{cv::Scalar(0, 0, 255), cv::Scalar(0, 255, 0)};
+        const std::array colors{cv::Scalar(0, 0, 255), cv::Scalar(0, 255, 0)};
         for (std::size_t i = 0; i < side_lines.size(); ++i)
         {
             const auto& line = side_lines[i];
@@ -259,8 +260,8 @@ bool ParallelPlanePair::detect(const RawCloud::Ptr& cloud, RawCloud& parallel_pl
     Eigen::Vector4f side_wall_1_plane, side_wall_2_plane;
     try
     {
-        side_wall_1_plane = feature3d::fitPlaneByPCA(refined_side_wall_1, 2);
-        side_wall_2_plane = feature3d::fitPlaneByPCA(refined_side_wall_2, 2);
+        side_wall_1_plane = feature3d::fitPlaneByPCA(refined_side_wall_1, feature3d::AxisZ);
+        side_wall_2_plane = feature3d::fitPlaneByPCA(refined_side_wall_2, feature3d::AxisZ);
     }
     catch (const std::invalid_argument& error)
     {
@@ -281,36 +282,84 @@ bool ParallelPlanePair::detect(const RawCloud::Ptr& cloud, RawCloud& parallel_pl
     const Eigen::Vector2f forward(std::cos(angle), std::sin(angle));
     const Eigen::Vector2f lateral(-forward.y(), forward.x());
 
-    const auto longitudinalRange = [&](const RawCloud& wall)
+    struct WallProjections
+    {
+        float back = std::numeric_limits<float>::infinity();
+        float front = -std::numeric_limits<float>::infinity();
+        std::vector<float> across;
+    };
+    const auto projectWall = [&](const RawCloud& wall)
         {
-            float back = std::numeric_limits<float>::max();
-            float front = std::numeric_limits<float>::lowest();
+            WallProjections result;
+            result.across.reserve(wall.size());
             for (const auto& p : wall)
             {
-                const float along = forward.dot(Eigen::Vector2f(p.x, p.y));
-                back = std::min(back, along);
-                front = std::max(front, along);
+                const Eigen::Vector2f xy(p.x, p.y);
+                const float along = forward.dot(xy);
+                const float across = lateral.dot(xy);
+                if (std::isfinite(along) && std::isfinite(across))
+                {
+                    result.back = std::min(result.back, along);
+                    result.front = std::max(result.front, along);
+                    result.across.push_back(across);
+                }
             }
-            return std::pair{back, front};
+            return result;
         };
 
-    const auto [back_1, front_1] = longitudinalRange(refined_side_wall_1);
-    const auto [back_2, front_2] = longitudinalRange(refined_side_wall_2);
-    const float front_s = std::min(front_1, front_2);
-    const float length = front_s - std::max(back_1, back_2);
+    auto wall_1 = projectWall(refined_side_wall_1);
+    auto wall_2 = projectWall(refined_side_wall_2);
+    const float front_s = std::min(wall_1.front, wall_2.front);
+    const float rear_hint = std::max(wall_1.back, wall_2.back);
+    if (wall_1.across.empty() || wall_2.across.empty() || front_s <= rear_hint)
+    {
+        return reportFailure(failure_reason, "Trailer side walls have no common longitudinal span");
+    }
 
-    // Intersect each wall with the front cross-section to measure width there.
-    const auto lateralAtFront = [&](const Eigen::Vector4f& plane)
+    if (quantile(wall_1.across, 0.5) > quantile(wall_2.across, 0.5))
+    {
+        std::swap(wall_1.across, wall_2.across);
+    }
+    const float min_y = quantile(std::move(wall_1.across), 0.9);
+    const float max_y = quantile(std::move(wall_2.across), 0.1);
+    const float width = max_y - min_y;
+    if (!std::isfinite(width) || width <= 0.0f)
+    {
+        return reportFailure(failure_reason, std::format("Trailer side-wall quantiles overlap: [{:.3f}, {:.3f}] m", min_y, max_y));
+    }
+
+    // Near the rear ends of the side walls, sample across the interior without fitting away corrugations.
+    constexpr float rear_search_depth = 0.35f;
+    constexpr float side_trim_fraction = 0.1f;
+    const float sample_min_y = min_y + side_trim_fraction * width;
+    const float sample_max_y = max_y - side_trim_fraction * width;
+    std::array<std::size_t, 4> rear_bins{};
+    std::vector<float> rear_samples;
+    for (const auto& p : *cloud)
+    {
+        const Eigen::Vector2f xy(p.x, p.y);
+        const float along = forward.dot(xy);
+        const float across = lateral.dot(xy);
+        if (std::abs(along - rear_hint) <= rear_search_depth && along < front_s &&
+            across >= sample_min_y && across < sample_max_y)
         {
-            const auto normal = plane.head<2>();
-            return -(plane.w() + front_s * normal.dot(forward)) / normal.dot(lateral);
-        };
-    const float side_1 = lateralAtFront(side_wall_1_plane);
-    const float side_2 = lateralAtFront(side_wall_2_plane);
-    const Eigen::Vector2f front_xy = front_s * forward + (0.5f * (side_1 + side_2)) * lateral;
+            const float fraction = (across - sample_min_y) / (sample_max_y - sample_min_y);
+            const auto bin = std::min(static_cast<std::size_t>(fraction * rear_bins.size()), rear_bins.size() - 1);
+            ++rear_bins[bin];
+            rear_samples.push_back(along);
+        }
+    }
+    if (rear_samples.size() < 10 || std::ranges::count_if(rear_bins, [](auto count) { return count >= 3; }) < 3)
+    {
+        return reportFailure(failure_reason, std::format(
+            "Insufficient rear-wall coverage near X={:.3f} m ({} samples)", rear_hint, rear_samples.size()));
+    }
+    const float min_x = quantile(std::move(rear_samples), 0.9);
+    const float length = front_s - min_x;
+    const Eigen::Vector2f front_xy = front_s * forward + (0.5f * (min_y + max_y)) * lateral;
 
     const auto [min_z, max_z] = filter3d::getRange(*cloud);
-    const Eigen::Vector3f dimensions(length, std::abs(side_1 - side_2), max_z - min_z);
+    const Eigen::Vector3f dimensions(length, width, max_z - min_z);
     const Eigen::Vector3f front_center(front_xy.x(), front_xy.y(), min_z + 0.5f * dimensions.z());
     if (!front_center.allFinite() || !dimensions.allFinite() || (dimensions.array() <= 0.0f).any())
     {
@@ -319,8 +368,6 @@ bool ParallelPlanePair::detect(const RawCloud::Ptr& cloud, RawCloud& parallel_pl
             front_center.x(), front_center.y(), front_center.z(), dimensions.x(), dimensions.y(), dimensions.z()));
     }
 
-    RawCloud wall_inliers = refined_side_wall_1 + refined_side_wall_2;
-    parallel_planes_cloud = std::move(wall_inliers);
     bbox = {front_center, dimensions, angle};
 
     return true;

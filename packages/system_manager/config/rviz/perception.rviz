@@ -147,7 +147,10 @@ Visualization Manager:
       Enabled: true
       Name: PerceptionVisualiza
       Namespaces:
-        {}
+        available_area: true
+        placement_centers: true
+        placement_labels: true
+        visualization: true
       Topic:
         Depth: 1
         Durability Policy: Volatile
@@ -233,7 +236,7 @@ Visualization Manager:
         Durability Policy: Volatile
         History Policy: Keep Last
         Reliability Policy: Best Effort
-        Value: /free_space_detection/debug_img
+        Value: /free_space_detection/debug_image
       Value: true
     - Alpha: 1
       Autocompute Intensity Bounds: true
@@ -323,11 +326,11 @@ Visualization Manager:
       Invert Z Axis: false
       Name: Current View
       Near Clip Distance: 0.009999999776482582
-      Scale: 30.34949493408203
+      Scale: 61.602638244628906
       Target Frame: <Fixed Frame>
       Value: TopDownOrtho (rviz_default_plugins)
-      X: -11.664019584655762
-      Y: 3.063340663909912
+      X: -17.57145118713379
+      Y: 0.9142975807189941
     Saved: ~
 Window Geometry:
   DebugImage:

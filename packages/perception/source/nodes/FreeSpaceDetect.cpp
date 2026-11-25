@@ -2,13 +2,7 @@
 #include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
 #include <pcl_conversions/pcl_conversions.h>
 #include <tf2_eigen/tf2_eigen.hpp>
-#include <algorithm>
-#include <array>
-#include <cstddef>
 #include <pcl/common/point_tests.h>
-#include <stdexcept>
-#include <string>
-#include <vector>
 #include "free_space_detection/tools/feature_detect_2d.h"
 #include "free_space_detection/tools/filter_2d.h"
 #include "free_space_detection/tools/filter_3d.h"
@@ -142,27 +136,8 @@ void FreeSpaceDetect::workingLoop()
         trailer_bbox_marker.header.stamp = this->now();
         trailer_bbox_marker.ns = ns;
         trailer_bbox_marker.id = 2;
-        trailer_bbox_marker.color.a = 0.3;
-        trailer_bbox_marker.color.r = 0.9;
-        trailer_bbox_marker.color.g = 0.9;
-        trailer_bbox_marker.color.b = 0.9;
+        trailer_bbox_marker.color.set__a(0.3f).set__r(0.9f).set__g(0.9f).set__b(0.9f);
         visualization_msg.markers.push_back(trailer_bbox_marker);
-
-        if (!refineTrailerBBox(*rough_trailer_cloud, trailer_bbox))
-        {
-            clearTrailerPlan();
-            mResultPub->publish(perception_result);
-            mVisualizationPub->publish(visualization_msg);
-            publish_rate.sleep();
-            continue;
-        }
-
-        auto inner_marker = trailer_bbox.toMarker();
-        inner_marker.header = trailer_bbox_marker.header;
-        inner_marker.ns = ns;
-        inner_marker.id = 4;
-        inner_marker.color.set__r(0.0f).set__g(0.75f).set__b(1.0f).set__a(0.35f);
-        visualization_msg.markers.push_back(inner_marker);
 
         // The placement grid uses yaw-aligned coordinates without translating its origin.
         const Eigen::Rotation2Df trailer_rotation(trailer_bbox.yaw);
@@ -322,14 +297,14 @@ bool FreeSpaceDetect::locateTrailer(const RawCloud::Ptr& cloud, feature3d::BBox&
     }
 
     const auto rough_trailer_cloud = projector.extractCloud(largest_component);
-    const auto middle_cloud = std::make_shared<RawCloud>();
+    const auto middle_z_cloud = std::make_shared<RawCloud>();
     float min_z, max_z;
     try
     {
         const auto z_range = filter3d::getRange(rough_trailer_cloud);
         min_z = z_range.first;
         max_z = z_range.second;
-        filter3d::getMiddleCloud(rough_trailer_cloud, *middle_cloud, 0.6);
+        filter3d::getMiddleCloud(rough_trailer_cloud, *middle_z_cloud, 0.6, feature3d::AxisZ);
     }
     catch (const std::invalid_argument& error)
     {
@@ -343,157 +318,31 @@ bool FreeSpaceDetect::locateTrailer(const RawCloud::Ptr& cloud, feature3d::BBox&
         RCLCPP_WARN(get_logger(), "Invalid trailer height %.3f m from Z range [%.3f, %.3f] m", height, min_z, max_z);
         return false;
     }
-    if (middle_cloud->size() < 20)
+    if (middle_z_cloud->size() < 20)
     {
         RCLCPP_WARN(get_logger(), "Trailer height filtering kept only %zu of %zu points (need 20)",
-                    middle_cloud->size(), rough_trailer_cloud.size());
+                    middle_z_cloud->size(), rough_trailer_cloud.size());
         return false;
     }
 
-
-
-    RawCloud side_walls_cloud;
     cv::Mat debug_img;
     std::string failure_reason;
-    if (!mParallelPlanesDetector.detect(middle_cloud, side_walls_cloud, trailer_bbox, &debug_img, &failure_reason))
+    if (!mParallelPlanesDetector.detect(middle_z_cloud, trailer_bbox, &debug_img, &failure_reason))
     {
-        RCLCPP_WARN(get_logger(), "Failed to detect the trailer's parallel side walls: %s", failure_reason.c_str());
-        if (!debug_img.empty())
-        {
-            cv::imwrite("/home/avent/Desktop/TrailerLoadingPlacement/packages/perception/debug_img/debug_img.png", debug_img);
-        }
+        RCLCPP_WARN(get_logger(), "Failed to detect the trailer's walls: %s", failure_reason.c_str());
+        // if (!debug_img.empty())
+        // {
+        //     cv::imwrite("/home/avent/Desktop/TrailerLoadingPlacement/packages/perception/debug_img/debug_img.png", debug_img);
+        // }
         return false;
     }
 
-    // cv::Mat debug_img;
-    // cv::cvtColor(img, debug_img, cv::COLOR_GRAY2BGR);
-    // debug_img.setTo(cv::Scalar(0, 255, 0), largest_component);
     publishDebugImg(debug_img);
 
     // Middle-height points locate the walls; use the untrimmed cloud for height.
     trailer_bbox.position.z() = min_z + 0.5f * height;
     trailer_bbox.dimensions.z() = height;
-    return true;
-}
 
-bool FreeSpaceDetect::refineTrailerBBox(const RawCloud& cloud, feature3d::BBox& refined_trailer_bbox)
-{
-    const auto& outer = refined_trailer_bbox;
-    if (!outer.position.allFinite() || !outer.dimensions.allFinite() || !std::isfinite(outer.yaw) ||
-        (outer.dimensions.array() <= 0.0f).any())
-    {
-        RCLCPP_WARN(get_logger(), "Cannot refine an invalid outer trailer BBox");
-        return false;
-    }
-
-    constexpr float min_inset = 0.03f;
-    constexpr float search_depth = 0.35f;
-    constexpr float edge_trim = search_depth;
-    const Eigen::Vector3f lower(-outer.dimensions.x(), -0.5f * outer.dimensions.y(), -0.5f * outer.dimensions.z());
-    const Eigen::Vector3f upper(0.0f, 0.5f * outer.dimensions.y(), 0.5f * outer.dimensions.z());
-    const Eigen::Vector3f sample_lower = lower.array() + edge_trim;
-    const Eigen::Vector3f sample_upper = upper.array() - edge_trim;
-    if ((sample_lower.array() >= sample_upper.array()).any())
-    {
-        RCLCPP_WARN(get_logger(), "Trailer BBox is too small to separate its faces");
-        return false;
-    }
-
-    const auto rotation = Eigen::AngleAxisf(-outer.yaw, Eigen::Vector3f::UnitZ()).toRotationMatrix();
-    std::vector<Eigen::Vector3f> local_points;
-    local_points.reserve(cloud.size());
-    for (const auto& point : cloud)
-    {
-        if (pcl::isFinite(point))
-        {
-            local_points.push_back(rotation * (point.getVector3fMap() - outer.position));
-        }
-    }
-
-    struct FaceSample
-    {
-        float inset;
-        int u, v;
-    };
-    const auto innerFace = [&](const int axis, const bool lower_face) -> std::optional<float>
-    {
-        constexpr int grid_size = 4;
-        constexpr std::ptrdiff_t min_samples = 30;
-        constexpr float depth_step = 0.02f;
-        constexpr float layer_width = 0.05f;
-        const int u = (axis + 1) % 3;
-        const int v = (axis + 2) % 3;
-        const float boundary = lower_face ? lower[axis] : upper[axis];
-        const float inward = lower_face ? 1.0f : -1.0f;
-        const auto cell = [&](const Eigen::Vector3f& point, const int index)
-        {
-            const float fraction = (point[index] - sample_lower[index]) / (sample_upper[index] - sample_lower[index]);
-            return std::min(static_cast<int>(fraction * grid_size), grid_size - 1);
-        };
-
-        std::vector<FaceSample> samples;
-        for (const auto& point : local_points)
-        {
-            const float inset = inward * (point[axis] - boundary);
-            if (inset >= min_inset && inset <= search_depth &&
-                point[u] >= sample_lower[u] && point[u] <= sample_upper[u] &&
-                point[v] >= sample_lower[v] && point[v] <= sample_upper[v])
-            {
-                samples.push_back({inset, cell(point, u), cell(point, v)});
-            }
-        }
-        std::ranges::sort(samples, {}, &FaceSample::inset);
-
-        // Prefer the innermost layer with broad coverage, not an isolated extreme.
-        for (float end = search_depth; ; end = std::max(min_inset + layer_width, end - depth_step))
-        {
-            const auto first = std::ranges::lower_bound(samples, end - layer_width, {}, &FaceSample::inset);
-            const auto last = std::ranges::upper_bound(first, samples.end(), end, {}, &FaceSample::inset);
-            const auto count = last - first;
-            if (count >= min_samples)
-            {
-                std::array<bool, grid_size> rows{}, columns{};
-                std::array<bool, grid_size * grid_size> cells{};
-                for (auto sample = first; sample != last; ++sample)
-                {
-                    rows[sample->u] = true;
-                    columns[sample->v] = true;
-                    cells[sample->u * grid_size + sample->v] = true;
-                }
-                if (std::ranges::count(rows, true) >= 3 && std::ranges::count(columns, true) >= 3 &&
-                    std::ranges::count(cells, true) >= 8)
-                {
-                    const auto p95 = static_cast<std::ptrdiff_t>(0.95 * (count - 1));
-                    return boundary + inward * (first + p95)->inset;
-                }
-            }
-            if (end <= min_inset + layer_width)
-            {
-                return std::nullopt;
-            }
-        }
-    };
-
-    const auto rear = innerFace(0, true);
-    const auto left = innerFace(1, true);
-    const auto right = innerFace(1, false);
-    const auto floor = innerFace(2, true);
-    const auto roof = innerFace(2, false);
-    if (!rear || !left || !right || !floor || !roof)
-    {
-        RCLCPP_WARN(get_logger(), "Insufficient inner-face coverage (rear=%d, -Y=%d, +Y=%d, floor=%d, roof=%d)",
-                    rear.has_value(), left.has_value(), right.has_value(), floor.has_value(), roof.has_value());
-        return false;
-    }
-
-    const Eigen::Vector3f dimensions(-*rear, 2.0f * std::min(-*left, *right), *roof - *floor);
-    if ((dimensions.array() <= 0.0f).any())
-    {
-        RCLCPP_WARN(get_logger(), "Inner faces do not enclose a positive-volume trailer BBox");
-        return false;
-    }
-    refined_trailer_bbox.dimensions = dimensions;
-    refined_trailer_bbox.position.z() += 0.5f * (*floor + *roof);
     return true;
 }
 
@@ -581,8 +430,8 @@ bool FreeSpaceDetect::estimateRampPose(const RawCloud::Ptr& cloud, Eigen::Vector
 bool FreeSpaceDetect::planPlacementZone(const Eigen::Vector3f& trailer_pose, const Eigen::Vector2f& trailer_size, const Eigen::Vector2f& load_size)
 {
     mPlacementZones.clear();
-    if (!trailer_pose.allFinite() || !trailer_size.allFinite() || !load_size.allFinite() || (trailer_size.array() <= 0.0f).any() || (
-            load_size.array() <= 0.0f).any())
+    if (!trailer_pose.allFinite() || !trailer_size.allFinite() || !load_size.allFinite() || (trailer_size.array() <= 0.0f).any() ||
+        (load_size.array() <= 0.0f).any())
     {
         RCLCPP_WARN(get_logger(), "Invalid trailer pose or dimensions for placement planning!");
         return false;

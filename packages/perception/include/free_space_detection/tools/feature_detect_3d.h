@@ -274,4 +274,6 @@ Eigen::Vector3f computeCenter(const pcl::PointCloud<PointT>& cloud)
 
 float detectFloor(const pcl::PointCloud<pcl::PointXYZ>& src, pcl::PointCloud<pcl::PointXYZ>::Ptr ground_cloud,
                   pcl::PointCloud<pcl::PointXYZ>::Ptr non_ground_cloud = nullptr);
+
+float cloudQuantile(const pcl::PointCloud<pcl::PointXYZ>& cloud, double fraction, int axis);
 }
