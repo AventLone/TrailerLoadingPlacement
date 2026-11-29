@@ -2,6 +2,7 @@
 #include <pcl/point_cloud.h>
 #include <opencv2/core/types.hpp>
 #include "./point_cloud.hpp"
+#include <boost/unordered/unordered_flat_map.hpp>
 
 using RawCloud = pcl::PointCloud<pcl::PointXYZ>;
 using ColoredCloud = pcl::PointCloud<pcl::PointXYZRGB>;
@@ -49,4 +50,27 @@ struct ROI
 
         return roi;
     }
+};
+
+struct VoxelKey
+{
+    int i{0};
+    int j{0};
+    int k{0};
+
+    bool operator==(const VoxelKey& other) const noexcept
+    {
+        return i == other.i && j == other.j && k == other.k;
+    }
+
+    friend std::size_t hash_value(const VoxelKey& key) noexcept
+    {
+        std::size_t seed = 0;
+        boost::hash_combine(seed, key.i);
+        boost::hash_combine(seed, key.j);
+        boost::hash_combine(seed, key.k);
+        return seed;
+    }
+
+
 };

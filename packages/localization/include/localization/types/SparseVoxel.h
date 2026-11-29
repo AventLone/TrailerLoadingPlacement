@@ -4,10 +4,10 @@
 #include <deque>
 #include <limits>
 #include <boost/container/static_vector.hpp>
-#include <boost/unordered/unordered_flat_map.hpp>
 #include <vector>
 #include <pcl/point_cloud.h>
 #include <pcl/point_types.h>
+#include "localization/types/common.hpp"
 
 struct PointWithCovariance
 {
@@ -73,27 +73,6 @@ public:
 
 private:
     static constexpr float INVERSE_VOXEL_SIZE = 1.0f / VOXEL_SIZE;
-
-    struct VoxelKey
-    {
-        int i{0};
-        int j{0};
-        int k{0};
-
-        bool operator==(const VoxelKey& other) const noexcept
-        {
-            return i == other.i && j == other.j && k == other.k;
-        }
-
-        friend std::size_t hash_value(const VoxelKey& key) noexcept
-        {
-            std::size_t seed = 0;
-            boost::hash_combine(seed, key.i);
-            boost::hash_combine(seed, key.j);
-            boost::hash_combine(seed, key.k);
-            return seed;
-        }
-    };
 
     struct VoxelCell
     {

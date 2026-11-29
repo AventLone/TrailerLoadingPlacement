@@ -1,11 +1,9 @@
 #include "localization/nodes/Localization.h"
 #include <pcl_conversions/pcl_conversions.h>
-#include <pcl/common/point_tests.h>
 #include <pcl/filters/voxel_grid.h>
 #include "localization/tools/OrthographicProjector.hpp"
 #include "localization/tools/feature_detect_3d.hpp"
 #include <opencv2/opencv.hpp>
-#include <stdexcept>
 
 namespace
 {
@@ -62,50 +60,6 @@ std::optional<IntensityAnalysis> analyzeIntensity(const pcl::PointCloud<pcl::Poi
                              percentile(0.90), percentile(0.95), percentile(0.99), maximum,
                              suggested_threshold, intensities.size(), retained_count};
 }
-}
-
-bool Localization::getDynamicCloud(const pcl::PointCloud<pcl::PointXYZ>& registered_scan, pcl::PointCloud<pcl::PointXYZ>& dynamic_cloud)
-{
-    constexpr float static_distance = 0.1f;
-    constexpr float static_distance_squared = static_distance * static_distance;
-
-    dynamic_cloud.reserve(registered_scan.size());
-
-    std::vector<int> nearest_indices(1);
-    std::vector<float> nearest_squared_distances(1);
-    std::size_t invalid_point_count = 0;
-    for (const auto& point : registered_scan)
-    {
-        if (!pcl::isFinite(point))
-        {
-            ++invalid_point_count;
-            continue;
-        }
-
-        if (mKdTree.nearestKSearch(point, 1, nearest_indices, nearest_squared_distances) != 1 ||
-            !std::isfinite(nearest_squared_distances.front()))
-        {
-            throw std::runtime_error("Failed to query the static map KD-tree while extracting dynamic points.");
-        }
-
-        if (nearest_squared_distances.front() > static_distance_squared)
-        {
-            dynamic_cloud.push_back(point);
-        }
-    }
-
-    if (invalid_point_count > 0)
-    {
-        RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
-                            "Discarded %zu non-finite points while extracting the dynamic cloud.", invalid_point_count);
-    }
-
-    if (dynamic_cloud.size() < 10)
-    {
-        return false;
-    }
-
-    return true;
 }
 
 void Localization::recordGicpDuration(const double duration_ms)
@@ -303,17 +257,7 @@ void Localization::workerLoop()
         pcl::transformPointCloud(*processed_cloud, registered_scan, mBasePose.cast<float>());
 
         mGICP.insertTargetPoints(registered_scan);
-
-        if (pcl::PointCloud<pcl::PointXYZ> dynamic_cloud; getDynamicCloud(registered_scan, dynamic_cloud))
-        {
-            *mDynamicMap += dynamic_cloud;
-
-            voxel_filter.setInputCloud(mDynamicMap);
-            pcl::PointCloud<pcl::PointXYZ> temp_cloud;
-            voxel_filter.filter(temp_cloud);
-
-            *mDynamicMap = temp_cloud;
-        }
+        mMapDifferencer.addFrame(registered_scan);
 
         sensor_msgs::msg::PointCloud2 registered_scan_msg;
         pcl::toROSMsg(registered_scan, registered_scan_msg);
@@ -321,14 +265,12 @@ void Localization::workerLoop()
         registered_scan_msg.header.frame_id = "map";
         mRegisteredScanPub->publish(registered_scan_msg);
 
-        if (mDynamicMap->size() > 100)
-        {
-            sensor_msgs::msg::PointCloud2 dynamic_map_msg;
-            pcl::toROSMsg(*mDynamicMap, dynamic_map_msg);
-            dynamic_map_msg.header.stamp = this->now();
-            dynamic_map_msg.header.frame_id = "map";
-            mDynamicMapPub->publish(dynamic_map_msg);
-        }
+        const auto dynamic_map = mMapDifferencer.getForegroundCloud();
+        sensor_msgs::msg::PointCloud2 dynamic_map_msg;
+        pcl::toROSMsg(dynamic_map, dynamic_map_msg);
+        dynamic_map_msg.header.stamp = this->now();
+        dynamic_map_msg.header.frame_id = "map";
+        mDynamicMapPub->publish(dynamic_map_msg);
 
         static_map_msg.header.stamp = this->now();
         mStaticMapPub->publish(static_map_msg);

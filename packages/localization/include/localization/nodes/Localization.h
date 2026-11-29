@@ -13,7 +13,7 @@
 #include <pcl_conversions/pcl_conversions.h>
 #include <tf2_ros/transform_broadcaster.hpp>
 #include "localization/GICP/GICP.h"
-#include "localization/types/common.hpp"
+#include "localization/tools/VoxelMapDifferencer.hpp"
 #include "localization/types/QoS.hpp"
 
 class Localization : public rclcpp::Node
@@ -42,7 +42,9 @@ public:
         }
 
         mGICP.insertTargetPoints(*mStaticMap);
-        mKdTree.setInputCloud(mStaticMap);
+        // mKdTree.setInputCloud(mStaticMap);
+
+        mMapDifferencer.buildStaticMap(*mStaticMap);
 
         /* Lookup transform */
         while (rclcpp::ok())
@@ -112,7 +114,8 @@ private:
     /* Cloud map and estimated pose */
     // pcl::PointCloud<pcl::PointXYZ> mStaticMap;
     pcl::PointCloud<pcl::PointXYZ>::Ptr mStaticMap, mDynamicMap;
-    pcl::KdTreeFLANN<pcl::PointXYZ> mKdTree;
+    // pcl::KdTreeFLANN<pcl::PointXYZ> mKdTree;
+    sensa::VoxelMapDifferencer<pcl::PointXYZ> mMapDifferencer;
     Eigen::Isometry3d mBasePose{Eigen::Isometry3d::Identity()};   // Pose of the truck
     nav_msgs::msg::Path mBasePosePath;
     GICP mGICP;
