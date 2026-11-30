@@ -112,7 +112,7 @@ void Mapping::recordGicpDuration(const double duration_ms)
                 mGicpDurationsMs.size(), mean, percentile(0.50), percentile(0.95), percentile(0.99), sorted_durations.back());
 }
 
-bool Mapping::alignICP(const pcl::PointCloud<pcl::PointXYZ>::Ptr& current_scan)
+bool Mapping::alignScanToMap(const pcl::PointCloud<pcl::PointXYZ>::Ptr& current_scan)
 {
     // RCLCPP_INFO(get_logger(), "Sparsity-aware GICP start.");
     if (mCloudMap == nullptr || mCloudMap->empty() || current_scan == nullptr || current_scan->empty())
@@ -279,7 +279,7 @@ void Mapping::workingLoop()
             continue;
         }
 
-        if (alignICP(processed_cloud))
+        if (alignScanToMap(processed_cloud))
         {
             updateVoxelMap(*processed_cloud);
         }

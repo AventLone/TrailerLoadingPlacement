@@ -112,9 +112,7 @@ private:
     std::unique_ptr<tf2_ros::TransformBroadcaster> mTfBroadcaster;
 
     /* Cloud map and estimated pose */
-    // pcl::PointCloud<pcl::PointXYZ> mStaticMap;
     pcl::PointCloud<pcl::PointXYZ>::Ptr mStaticMap, mDynamicMap;
-    // pcl::KdTreeFLANN<pcl::PointXYZ> mKdTree;
     sensa::VoxelMapDifferencer<pcl::PointXYZ> mMapDifferencer;
     Eigen::Isometry3d mBasePose{Eigen::Isometry3d::Identity()};   // Pose of the truck
     nav_msgs::msg::Path mBasePosePath;
@@ -147,7 +145,7 @@ private:
 
     void initSubscribers()
     {
-        mLidarScanSub = create_subscription<sensor_msgs::msg::PointCloud2>(get_parameter("Topics.LidarScan").as_string(), 5,
+        mLidarScanSub = create_subscription<sensor_msgs::msg::PointCloud2>(get_parameter("Topics.LidarScan").as_string(), RELIABLE_LATEST,
             [this](sensor_msgs::msg::PointCloud2::ConstSharedPtr scan_msg)
                 {
                     {
@@ -171,11 +169,9 @@ private:
         mBasePosePathPub = create_publisher<nav_msgs::msg::Path>(get_parameter("Topics.PosePath").as_string(), SENSOR_LATEST);
     }
 
-    bool alignICP(const pcl::PointCloud<pcl::PointXYZ>::Ptr& current_scan);
+    bool alignScanToMap(const pcl::PointCloud<pcl::PointXYZ>::Ptr& current_scan);
 
     void recordGicpDuration(double duration_ms);
-
-    bool getDynamicCloud(const pcl::PointCloud<pcl::PointXYZ>& registered_scan, pcl::PointCloud<pcl::PointXYZ>& dynamic_cloud);
 
     void workerLoop();
 };

@@ -26,7 +26,7 @@ struct Correspondence
 class SparseVoxel
 {
 public:
-    static constexpr float VOXEL_SIZE = 0.5;
+    static constexpr float VOXEL_SIZE = 1.0f;
     static constexpr int MIN_COVARIANCE_NEIGHBORS = 8;
     static constexpr int MAX_COVARIANCE_NEIGHBORS = 12;
 

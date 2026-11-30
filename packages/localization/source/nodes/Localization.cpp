@@ -93,7 +93,7 @@ void Localization::recordGicpDuration(const double duration_ms)
                 mGicpDurationsMs.size(), mean, percentile(0.50), percentile(0.95), percentile(0.99), sorted_durations.back());
 }
 
-bool Localization::alignICP(const pcl::PointCloud<pcl::PointXYZ>::Ptr& current_scan)
+bool Localization::alignScanToMap(const pcl::PointCloud<pcl::PointXYZ>::Ptr& current_scan)
 {
     if (current_scan == nullptr || current_scan->empty())
     {
@@ -247,7 +247,7 @@ void Localization::workerLoop()
             continue;
         }
 
-        if (!alignICP(processed_cloud))
+        if (!alignScanToMap(processed_cloud))
         {
             RCLCPP_ERROR(get_logger(), "Failed to locate for this scan!");
             continue;

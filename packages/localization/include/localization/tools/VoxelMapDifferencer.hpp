@@ -14,7 +14,7 @@ namespace sensa
 template<typename PointT>
 class VoxelMapDifferencer
 {
-    static constexpr float RESOLUTION = 0.1f;
+    static constexpr float RESOLUTION = 0.05f;
     static constexpr float INVERSE_VOXEL_SIZE = 1.0f / RESOLUTION;
     static constexpr size_t INVALID_POINT_INDEX = std::numeric_limits<size_t>::max();
 

@@ -129,7 +129,7 @@ private:
     void initSubscribers()
     {
         mLidarScanSub = create_subscription<sensor_msgs::msg::PointCloud2>(get_parameter("Topics.LidarScan").as_string(),
-            rclcpp::SensorDataQoS(),
+            RELIABLE_LATEST,
             [this](sensor_msgs::msg::PointCloud2::ConstSharedPtr scan_msg)
                 {
                     {
@@ -166,7 +166,7 @@ private:
         }
     }
 
-    bool alignICP(const pcl::PointCloud<pcl::PointXYZ>::Ptr& current_scan);
+    bool alignScanToMap(const pcl::PointCloud<pcl::PointXYZ>::Ptr& current_scan);
 
     void recordGicpDuration(double duration_ms);
 
