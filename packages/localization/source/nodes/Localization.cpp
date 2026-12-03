@@ -182,79 +182,79 @@ void Localization::workerLoop()
 
         const auto frame_start_time = std::chrono::high_resolution_clock::now();
 
-        pcl::PointCloud<pcl::PointXYZI> lidar_points;
-        pcl::fromROSMsg(*scan_msg, lidar_points);
+        pcl::PointCloud<pcl::PointXYZ> scan_in_lidar, scan_in_truck;
+        pcl::fromROSMsg(*scan_msg, scan_in_lidar);
 
-        pcl::transformPointCloud(lidar_points, lidar_points, T_truck2lidar);
+        pcl::transformPointCloud(scan_in_lidar, scan_in_truck, T_truck2lidar);
 
-        if (!mIntensityAnalyzed)
-        {
-            mIntensityAnalyzed = true;
-            if (const auto analysis = analyzeIntensity(lidar_points, mIntensityKeepRatio))
-            {
-                const double retained_percentage = 100.0 * static_cast<double>(analysis->retained_count) /
-                                                   static_cast<double>(analysis->valid_count);
-                RCLCPP_INFO(get_logger(),
-                            "First-frame intensity distribution (%zu valid points): min %.2f, P25 %.2f, "
-                            "P40 %.2f, P50 %.2f, P75 %.2f, P90 %.2f, P95 %.2f, P99 %.2f, max %.2f.",
-                            analysis->valid_count, analysis->minimum, analysis->p25, analysis->p40, analysis->median,
-                            analysis->p75, analysis->p90, analysis->p95, analysis->p99, analysis->maximum);
-                RCLCPP_INFO(get_logger(),
-                            "Suggested intensity threshold: %.2f (target keep ratio %.1f%%, actual %.1f%%).",
-                            analysis->suggested_threshold, 100.0 * mIntensityKeepRatio, retained_percentage);
-                if (mIntensityThreshold < 0.0f)
-                {
-                    mIntensityThreshold = analysis->suggested_threshold;
-                    RCLCPP_INFO(get_logger(), "Using automatically selected intensity threshold %.2f.", mIntensityThreshold);
-                }
-                else
-                {
-                    RCLCPP_INFO(get_logger(), "Using configured intensity threshold %.2f.", mIntensityThreshold);
-                }
-            }
-            else
-            {
-                RCLCPP_WARN(get_logger(), "First frame contains no finite intensity values; no threshold was selected.");
-            }
-        }
+        // if (!mIntensityAnalyzed)
+        // {
+        //     mIntensityAnalyzed = true;
+        //     if (const auto analysis = analyzeIntensity(scan_in_lidar, mIntensityKeepRatio))
+        //     {
+        //         const double retained_percentage = 100.0 * static_cast<double>(analysis->retained_count) /
+        //                                            static_cast<double>(analysis->valid_count);
+        //         RCLCPP_INFO(get_logger(),
+        //                     "First-frame intensity distribution (%zu valid points): min %.2f, P25 %.2f, "
+        //                     "P40 %.2f, P50 %.2f, P75 %.2f, P90 %.2f, P95 %.2f, P99 %.2f, max %.2f.",
+        //                     analysis->valid_count, analysis->minimum, analysis->p25, analysis->p40, analysis->median,
+        //                     analysis->p75, analysis->p90, analysis->p95, analysis->p99, analysis->maximum);
+        //         RCLCPP_INFO(get_logger(),
+        //                     "Suggested intensity threshold: %.2f (target keep ratio %.1f%%, actual %.1f%%).",
+        //                     analysis->suggested_threshold, 100.0 * mIntensityKeepRatio, retained_percentage);
+        //         if (mIntensityThreshold < 0.0f)
+        //         {
+        //             mIntensityThreshold = analysis->suggested_threshold;
+        //             RCLCPP_INFO(get_logger(), "Using automatically selected intensity threshold %.2f.", mIntensityThreshold);
+        //         }
+        //         else
+        //         {
+        //             RCLCPP_INFO(get_logger(), "Using configured intensity threshold %.2f.", mIntensityThreshold);
+        //         }
+        //     }
+        //     else
+        //     {
+        //         RCLCPP_WARN(get_logger(), "First frame contains no finite intensity values; no threshold was selected.");
+        //     }
+        // }
 
         /* Filter out points below the selected intensity threshold */
         const auto denoised_scan = std::make_shared<pcl::PointCloud<pcl::PointXYZ>>();
-        denoised_scan->reserve(lidar_points.size());
-        for (const auto& point : lidar_points)
+        denoised_scan->reserve(scan_in_lidar.size());
+        for (const auto& point : scan_in_truck)
         {
-            if (point.intensity < mIntensityThreshold)
-            {
-                continue;
-            }
+            // if (point.intensity < mIntensityThreshold)
+            // {
+            //     continue;
+            // }
 
-            if (point.x > 1.8f || point.x < -1.8f || point.y > 0.8f || point.y < -0.8f)
+            if (point.x > 2.8f || point.x < -1.8f || point.y > 0.8f || point.y < -0.8f)
             {
                 denoised_scan->emplace_back(point.x, point.y, point.z);
             }
         }
 
         /* Preprocess the cloud */
-        const auto processed_cloud = std::make_shared<pcl::PointCloud<pcl::PointXYZ>>();
+        // const auto processed_cloud = std::make_shared<pcl::PointCloud<pcl::PointXYZ>>();
         pcl::VoxelGrid<pcl::PointXYZ> voxel_filter;
         voxel_filter.setLeafSize(MAP_RESOLUTION, MAP_RESOLUTION, MAP_RESOLUTION);
-        voxel_filter.setInputCloud(denoised_scan);
-        voxel_filter.filter(*processed_cloud);
+        // voxel_filter.setInputCloud(denoised_scan);
+        // voxel_filter.filter(*processed_cloud);
 
-        if (processed_cloud->empty())
-        {
-            RCLCPP_WARN(get_logger(), "Skipping GICP: current scan has no points inside the trailer ROI.");
-            continue;
-        }
+        // if (processed_cloud->empty())
+        // {
+        //     RCLCPP_WARN(get_logger(), "Skipping GICP: current scan has no points inside the trailer ROI.");
+        //     continue;
+        // }
 
-        if (!alignScanToMap(processed_cloud))
+        if (!alignScanToMap(denoised_scan))
         {
             RCLCPP_ERROR(get_logger(), "Failed to locate for this scan!");
             continue;
         }
 
         pcl::PointCloud<pcl::PointXYZ> registered_scan;
-        pcl::transformPointCloud(*processed_cloud, registered_scan, mBasePose.cast<float>());
+        pcl::transformPointCloud(*denoised_scan, registered_scan, mBasePose.cast<float>());
 
         mGICP.insertTargetPoints(registered_scan);
         mMapDifferencer.addFrame(registered_scan);

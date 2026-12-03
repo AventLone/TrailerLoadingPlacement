@@ -227,13 +227,10 @@ private:
 
         for (int dx = -mSearchRange; dx <= mSearchRange; ++dx)
         {
-
             for (int dy = -mSearchRange; dy <= mSearchRange; ++dy)
             {
-
                 for (int dz = -mSearchRange; dz <= mSearchRange; ++dz)
                 {
-
                     VoxelKey key {center.i + dx, center.j + dy, center.k + dz};
 
                     if (mStaticMap.find(key) == mStaticMap.end())

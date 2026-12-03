@@ -1,6 +1,5 @@
 #include "localization/nodes/Mapping.h"
 #include <pcl_conversions/pcl_conversions.h>
-#include <pcl/filters/voxel_grid.h>
 #include "localization/tools/OrthographicProjector.hpp"
 #include "localization/tools/feature_detect_3d.hpp"
 #include <opencv2/opencv.hpp>
@@ -62,21 +61,13 @@ std::optional<IntensityAnalysis> analyzeIntensity(const pcl::PointCloud<pcl::Poi
 }
 }
 
-void Mapping::updateVoxelMap(const pcl::PointCloud<pcl::PointXYZ>& scan_in_base_link)
+void Mapping::updateVoxelMap(const pcl::PointCloud<pcl::PointXYZ>& scan_in_map)
 {
-    // Transform scan into trailer local template frame
-    pcl::PointCloud<pcl::PointXYZ> scan_in_map;
-    pcl::transformPointCloud(scan_in_base_link, scan_in_map, mBasePose.cast<float>());
-
-    *mCloudMap += scan_in_map;   // Merge into voxel map
-
-    const auto filtered_map = std::make_shared<pcl::PointCloud<pcl::PointXYZ>>();
-    pcl::VoxelGrid<pcl::PointXYZ> voxel_filter;
-    voxel_filter.setLeafSize(MAP_RESOLUTION, MAP_RESOLUTION, MAP_RESOLUTION);
-    voxel_filter.setInputCloud(mCloudMap);
-    voxel_filter.filter(*filtered_map);
-
-    mCloudMap = filtered_map;
+    if (const auto invalid_count = mCloudMap.insert(scan_in_map); invalid_count > 0)
+    {
+        RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
+                             "Skipped %zu non-finite or out-of-range points in the output map.", invalid_count);
+    }
 
     mGicp.insertTargetPoints(scan_in_map);
 }
@@ -115,9 +106,9 @@ void Mapping::recordGicpDuration(const double duration_ms)
 bool Mapping::alignScanToMap(const pcl::PointCloud<pcl::PointXYZ>::Ptr& current_scan)
 {
     // RCLCPP_INFO(get_logger(), "Sparsity-aware GICP start.");
-    if (mCloudMap == nullptr || mCloudMap->empty() || current_scan == nullptr || current_scan->empty())
+    if (mCloudMap.cloud().empty() || current_scan == nullptr || current_scan->empty())
     {
-        const std::size_t target_point_count = mCloudMap == nullptr ? 0 : mCloudMap->size();
+        const std::size_t target_point_count = mCloudMap.cloud().size();
         const std::size_t source_point_count = current_scan == nullptr ? 0 : current_scan->size();
         RCLCPP_WARN(get_logger(), "GICP skipped: target map has %zu points; source ROI has %zu points.",
                     target_point_count, source_point_count);
@@ -200,71 +191,62 @@ void Mapping::workingLoop()
 
         const auto frame_start_time = std::chrono::high_resolution_clock::now();
 
-        pcl::PointCloud<pcl::PointXYZI> lidar_points;
-        pcl::fromROSMsg(*scan_msg, lidar_points);
+        pcl::PointCloud<pcl::PointXYZ> scan_in_lidar, scan_in_truck;
+        pcl::fromROSMsg(*scan_msg, scan_in_lidar);
+        pcl::transformPointCloud(scan_in_lidar, scan_in_truck, T_truck2lidar);
 
-        pcl::transformPointCloud(lidar_points, lidar_points, T_truck2lidar);
-
-        if (!mIntensityAnalyzed)
-        {
-            mIntensityAnalyzed = true;
-            if (const auto analysis = analyzeIntensity(lidar_points, mIntensityKeepRatio))
-            {
-                const double retained_percentage = 100.0 * static_cast<double>(analysis->retained_count) /
-                                                   static_cast<double>(analysis->valid_count);
-                RCLCPP_INFO(get_logger(),
-                            "First-frame intensity distribution (%zu valid points): min %.2f, P25 %.2f, "
-                            "P40 %.2f, P50 %.2f, P75 %.2f, P90 %.2f, P95 %.2f, P99 %.2f, max %.2f.",
-                            analysis->valid_count, analysis->minimum, analysis->p25, analysis->p40, analysis->median,
-                            analysis->p75, analysis->p90, analysis->p95, analysis->p99, analysis->maximum);
-                RCLCPP_INFO(get_logger(),
-                            "Suggested intensity threshold: %.2f (target keep ratio %.1f%%, actual %.1f%%).",
-                            analysis->suggested_threshold, 100.0 * mIntensityKeepRatio, retained_percentage);
-                if (mIntensityThreshold < 0.0f)
-                {
-                    mIntensityThreshold = analysis->suggested_threshold;
-                    RCLCPP_INFO(get_logger(), "Using automatically selected intensity threshold %.2f.", mIntensityThreshold);
-                }
-                else
-                {
-                    RCLCPP_INFO(get_logger(), "Using configured intensity threshold %.2f.", mIntensityThreshold);
-                }
-            }
-            else
-            {
-                RCLCPP_WARN(get_logger(), "First frame contains no finite intensity values; no threshold was selected.");
-            }
-        }
+        // if (!mIntensityAnalyzed)
+        // {
+        //     mIntensityAnalyzed = true;
+        //     if (const auto analysis = analyzeIntensity(scan_in_lidar, mIntensityKeepRatio))
+        //     {
+        //         const double retained_percentage = 100.0 * static_cast<double>(analysis->retained_count) /
+        //                                            static_cast<double>(analysis->valid_count);
+        //         RCLCPP_INFO(get_logger(),
+        //                     "First-frame intensity distribution (%zu valid points): min %.2f, P25 %.2f, "
+        //                     "P40 %.2f, P50 %.2f, P75 %.2f, P90 %.2f, P95 %.2f, P99 %.2f, max %.2f.",
+        //                     analysis->valid_count, analysis->minimum, analysis->p25, analysis->p40, analysis->median,
+        //                     analysis->p75, analysis->p90, analysis->p95, analysis->p99, analysis->maximum);
+        //         RCLCPP_INFO(get_logger(),
+        //                     "Suggested intensity threshold: %.2f (target keep ratio %.1f%%, actual %.1f%%).",
+        //                     analysis->suggested_threshold, 100.0 * mIntensityKeepRatio, retained_percentage);
+        //         if (mIntensityThreshold < 0.0f)
+        //         {
+        //             mIntensityThreshold = analysis->suggested_threshold;
+        //             RCLCPP_INFO(get_logger(), "Using automatically selected intensity threshold %.2f.", mIntensityThreshold);
+        //         }
+        //         else
+        //         {
+        //             RCLCPP_INFO(get_logger(), "Using configured intensity threshold %.2f.", mIntensityThreshold);
+        //         }
+        //     }
+        //     else
+        //     {
+        //         RCLCPP_WARN(get_logger(), "First frame contains no finite intensity values; no threshold was selected.");
+        //     }
+        // }
 
         /* Filter out points below the selected intensity threshold */
         const auto denoised_scan = std::make_shared<pcl::PointCloud<pcl::PointXYZ>>();
-        denoised_scan->reserve(lidar_points.size());
-        for (const auto& point : lidar_points)
+        denoised_scan->reserve(scan_in_lidar.size());
+        for (const auto& point : scan_in_lidar)
         {
-            if (point.intensity < mIntensityThreshold)
-            {
-                continue;
-            }
+            // if (point.intensity < mIntensityThreshold)
+            // {
+            //     continue;
+            // }
 
-            if (point.x > 1.8f || point.x < -1.8f || point.y > 0.8f || point.y < -0.8f)
+            if (point.x > 2.8f || point.x < -1.8f || point.y > 0.8f || point.y < -0.8f)
             {
                 denoised_scan->emplace_back(point.x, point.y, point.z);
             }
         }
 
-        /* Preprocess the cloud */
-        const auto processed_cloud = std::make_shared<pcl::PointCloud<pcl::PointXYZ>>();
-        pcl::VoxelGrid<pcl::PointXYZ> voxel_filter;
-        voxel_filter.setLeafSize(MAP_RESOLUTION, MAP_RESOLUTION, MAP_RESOLUTION);
-        voxel_filter.setInputCloud(denoised_scan);
-        voxel_filter.filter(*processed_cloud);
-
-        if (mCloudMap == nullptr)
+        if (mCloudMap.cloud().empty())
         {
-            if (processed_cloud->size() > 100)
+            if (denoised_scan->size() > 100)
             {
-                mCloudMap = processed_cloud;
-                mGicp.insertTargetPoints(*mCloudMap);
+                updateVoxelMap(*denoised_scan);
             }
             else
             {
@@ -273,28 +255,28 @@ void Mapping::workingLoop()
             continue;
         }
 
-        if (processed_cloud->empty())
+        if (denoised_scan->empty())
         {
-            RCLCPP_WARN(get_logger(), "Skipping GICP: current scan has no points inside the trailer ROI.");
+            RCLCPP_WARN(get_logger(), "Skipping GICP: current scan has no point.");
             continue;
         }
 
-        if (alignScanToMap(processed_cloud))
+        const bool aligned = alignScanToMap(denoised_scan);
+        pcl::PointCloud<pcl::PointXYZ> registered_scan;
+        pcl::transformPointCloud(*denoised_scan, registered_scan, mBasePose.cast<float>());
+        if (aligned)
         {
-            updateVoxelMap(*processed_cloud);
+            updateVoxelMap(registered_scan);
         }
 
-        pcl::PointCloud<pcl::PointXYZ> transformed_scan;
-        pcl::transformPointCloud(*processed_cloud, transformed_scan, mBasePose.cast<float>());
-
-        sensor_msgs::msg::PointCloud2 scan_vis_msg;
-        pcl::toROSMsg(transformed_scan, scan_vis_msg);
-        scan_vis_msg.header.stamp = this->now();
-        scan_vis_msg.header.frame_id = "map";
-        mProcessedScanVisPub->publish(scan_vis_msg);
+        sensor_msgs::msg::PointCloud2 registered_scan_msg;
+        pcl::toROSMsg(registered_scan, registered_scan_msg);
+        registered_scan_msg.header.stamp = this->now();
+        registered_scan_msg.header.frame_id = "map";
+        mProcessedScanVisPub->publish(registered_scan_msg);
 
         sensor_msgs::msg::PointCloud2 map_msg;
-        pcl::toROSMsg(*mCloudMap, map_msg);
+        pcl::toROSMsg(mCloudMap.cloud(), map_msg);
         map_msg.header.stamp = this->now();
         map_msg.header.frame_id = "map";
         mVoxelMapPub->publish(map_msg);

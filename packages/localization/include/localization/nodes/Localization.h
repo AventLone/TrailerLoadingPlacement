@@ -42,8 +42,6 @@ public:
         }
 
         mGICP.insertTargetPoints(*mStaticMap);
-        // mKdTree.setInputCloud(mStaticMap);
-
         mMapDifferencer.buildStaticMap(*mStaticMap);
 
         /* Lookup transform */
@@ -126,7 +124,7 @@ private:
     void declareParameters()
     {
         declare_parameters<std::string>("Topics", {
-            {"LidarScan", "/sim_scan"},
+            {"LidarScan", "/livox/lidar"},
             {"RegisteredScan", "/rigistered_scan"},
             {"StaticCloudMap", "/static_cloud_map"},
             {"DynamicCloudMap", "/dynamic_cloud_map"},

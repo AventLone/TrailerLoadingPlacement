@@ -10,16 +10,17 @@
 #include <tf2_ros/buffer.h>
 #include <tf2_ros/transform_listener.h>
 #include <pcl/common/transforms.h>
+#include <pcl/io/pcd_io.h>
 #include <pcl_conversions/pcl_conversions.h>
 #include <tf2_ros/transform_broadcaster.hpp>
 #include "localization/GICP/GICP.h"
+#include "localization/tools/UniformPointCloudMap.hpp"
 #include "localization/types/common.hpp"
 #include "localization/types/QoS.hpp"
 
 class Mapping : public rclcpp::Node
 {
     static constexpr bool PRINT_BENCHMARK = false;
-    static constexpr float MAP_RESOLUTION = SparseVoxel::MIN_DIST;
 
 public:
     explicit Mapping(const std::string& node_name) : Node(node_name), mTfBuffer(this->get_clock()), mTfListener(mTfBuffer),
@@ -32,7 +33,7 @@ public:
         {
             try
             {
-                T_truck2lidar = tf2::transformToEigen(mTfBuffer.lookupTransform("LOLA", "JT128", tf2::TimePointZero)).cast<float>();
+                T_truck2lidar = tf2::transformToEigen(mTfBuffer.lookupTransform("LOLA", "mid360", tf2::TimePointZero)).cast<float>();
                 break;
             }
             catch (const tf2::TransformException& ex)
@@ -62,12 +63,11 @@ public:
         }
         mTrigger.notify_one();
 
-        saveMap();
-
         if (mWorker.joinable())
         {
             mWorker.join();
         }
+        saveMap();
         RCLCPP_INFO(get_logger(), "This node has been shutdown.");
     }
 
@@ -97,7 +97,7 @@ private:
     std::unique_ptr<tf2_ros::TransformBroadcaster> mTfBroadcaster;
 
     /* Trailer voxel map and estimated pose */
-    pcl::PointCloud<pcl::PointXYZ>::Ptr mCloudMap;
+    UniformPointCloudMap mCloudMap;
     Eigen::Isometry3d mBasePose{Eigen::Isometry3d::Identity()};   // Pose of the truck
     nav_msgs::msg::Path mBasePosePath;
     GICP mGicp;
@@ -110,7 +110,7 @@ private:
     void declareParameters()
     {
         declare_parameters<std::string>("Topics", {
-            {"LidarScan", "/sim_scan"},
+            {"LidarScan", "/livox/lidar"},
             {"RegisteredScan", "/rigistered_scan"},
             {"CloudMap", "/cloud_map"},
             {"BasePose", "/base_pose"},
@@ -156,9 +156,20 @@ private:
     {
         static const std::string map_path = get_parameter("MapSavingPath").as_string();
 
-        if (mCloudMap->size() > 100)
+        const auto& cloud = mCloudMap.cloud();
+        if (cloud.size() > 100)
         {
-            pcl::io::savePCDFileBinary(map_path, *mCloudMap);
+            try
+            {
+                if (pcl::io::savePCDFileBinary(map_path, cloud) < 0)
+                {
+                    RCLCPP_ERROR(get_logger(), "Failed to write the static map to %s.", map_path.c_str());
+                }
+            }
+            catch (const pcl::IOException& exception)
+            {
+                RCLCPP_ERROR(get_logger(), "Failed to write the static map to %s: %s", map_path.c_str(), exception.what());
+            }
         }
         else
         {
@@ -170,7 +181,7 @@ private:
 
     void recordGicpDuration(double duration_ms);
 
-    void updateVoxelMap(const pcl::PointCloud<pcl::PointXYZ>& scan_in_base_link);
+    void updateVoxelMap(const pcl::PointCloud<pcl::PointXYZ>& scan_in_map);
 
     void workingLoop();
 };

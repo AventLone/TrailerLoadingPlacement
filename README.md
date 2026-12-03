@@ -128,9 +128,15 @@ Topic selection and intensity filtering use the startup parameter values:
 | `intensity_threshold` | `-1.0` | Negative values select a threshold from the first scan |
 | `intensity_keep_ratio` | `0.99` | Target retained fraction, clamped to `[0.01, 1.0]` |
 
-`MapSavingPath` supplies the directory used by `saveMap()` for `map.pcd`; its
-default is `/home/avent/Desktop/TrailerLoadingPlacement/packages/localization/map`.
-Declaring this parameter does not trigger automatic map saving.
+The published cloud map and saved PCD keep measured points at least `0.10 m`
+apart in 3D, starting with the first scan. Earlier accepted points are kept
+when later scans add nearby samples. This thins dense regions but does not fill
+unobserved areas. The mapping node still feeds the registered scans into its
+own GICP target independently of output map sampling.
+
+`MapSavingPath` takes a full `.pcd` filename. The node writes the map on
+shutdown if it has more than 100 points. When using a parameter file, make sure
+this value names a file, not just its parent directory.
 
 Override parameters at startup with ROS arguments, for example
 `--ros-args -p Topics.LidarScan:=/rslidar_points -p Topics.RegisteredScan:=/scan_vis`.

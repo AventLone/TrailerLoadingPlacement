@@ -1,7 +1,7 @@
 mapping:
     ros__parameters:
         Topics:
-            LidarScan: "/sim_scan"
+            LidarScan: "/livox/lidar"
             RegisteredScan: "/rigistered_scan"
             CloudMap: "/cloud_map"
             BasePose: "/base_pose"
